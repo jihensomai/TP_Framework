@@ -1,7 +1,34 @@
+using AspCoreFirstApp.Data;
+using Microsoft.EntityFrameworkCore;
+using MongoDB.Driver;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
+
+// TP2 : enregistrement du DbContext du catalogue dans le conteneur d'injection
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString("DefaultConnection")));
+
+// TP2 - Partie avancée : second DbContext (location) sur une nouvelle base
+builder.Services.AddDbContext<RentalDbContext>(options =>
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString("DefaultConnection2")));
+
+// TP2 - Partie avancée : connexion MongoDB (avis clients)
+// Pas de DbContext ni de migrations : un client (singleton, thread-safe) + une base.
+var mongoSettings = builder.Configuration.GetSection("MongoDb").Get<MongoDbSettings>() ?? new MongoDbSettings();
+builder.Services.AddSingleton(mongoSettings);
+builder.Services.AddSingleton<IMongoClient>(_ =>
+{
+    var settings = MongoClientSettings.FromConnectionString(mongoSettings.ConnectionString);
+    settings.ServerSelectionTimeout = TimeSpan.FromSeconds(3);
+    return new MongoClient(settings);
+});
+builder.Services.AddSingleton(sp =>
+    sp.GetRequiredService<IMongoClient>().GetDatabase(mongoSettings.DatabaseName));
 
 var app = builder.Build();
 
