@@ -1,18 +1,31 @@
 using AspCoreFirstApp.Data;
 using AspCoreFirstApp.Models;
+using AspCoreFirstApp.Services;
 using AspCoreFirstApp.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using MongoDB.Driver;
 
 namespace AspCoreFirstApp.Controllers
 {
     public class MovieController : Controller
     {
         private readonly ApplicationDbContext _db;
+        private readonly RentalDbContext _rentalDb;
+        private readonly RentalService _rentalService;
+        private readonly ReviewService _reviewService;
 
         // TP2 : le contexte est injecté par le conteneur de services
-        public MovieController(ApplicationDbContext db) => _db = db;
+        // TP3 : + contexte de location, service de location, service d'avis (MongoDB)
+        public MovieController(ApplicationDbContext db, RentalDbContext rentalDb,
+                               RentalService rentalService, ReviewService reviewService)
+        {
+            _db = db;
+            _rentalDb = rentalDb;
+            _rentalService = rentalService;
+            _reviewService = reviewService;
+        }
 
         // ------------------------------------------------------------------
         // TP2 : Index (lecture depuis la base) + tri dynamique + pagination
@@ -48,17 +61,110 @@ namespace AspCoreFirstApp.Controllers
             return View(items);
         }
 
-        // TP2 : Details depuis la base
+        // ------------------------------------------------------------------
+        // TP3 : Details = film (SQL Server) + avis et note moyenne (MongoDB)
+        // ------------------------------------------------------------------
         public async Task<IActionResult> Details(int? id)
         {
             if (id == null) return NotFound();
 
+            var viewModel = await BuildDetailsViewModelAsync(id.Value);
+            if (viewModel == null) return NotFound();
+
+            return View(viewModel);
+        }
+
+        private async Task<MovieDetailsViewModel?> BuildDetailsViewModelAsync(int id, ReviewInputViewModel? newReview = null)
+        {
+            // 1) SQL Server : le film et son genre
             var movie = await _db.Movies.AsNoTracking()
                 .Include(m => m.Genre)
                 .FirstOrDefaultAsync(m => m.Id == id);
-            if (movie == null) return NotFound();
+            if (movie == null) return null;
 
-            return View(movie);
+            var viewModel = new MovieDetailsViewModel
+            {
+                Movie = movie,
+                NewReview = newReview ?? new ReviewInputViewModel(),
+                // Clients (base de location) pour le bouton « Louer »
+                Customers = await _rentalDb.Customers.AsNoTracking()
+                    .OrderBy(c => c.Name)
+                    .Select(c => new SelectListItem { Text = c.Name, Value = c.Id.ToString() })
+                    .ToListAsync()
+            };
+
+            // 2) MongoDB : les avis et la note moyenne
+            try
+            {
+                viewModel.Reviews = await _reviewService.GetByMovieAsync(id);
+                viewModel.AverageRating = await _reviewService.GetAverageRatingAsync(id);
+            }
+            catch (Exception ex) when (ex is TimeoutException || ex is MongoException)
+            {
+                viewModel.ReviewsError = "Les avis sont indisponibles (MongoDB ne répond pas).";
+            }
+
+            return viewModel;
+        }
+
+        // ------------------------------------------------------------------
+        // TP3 : location d'un film (deux bases) via RentalService
+        // ------------------------------------------------------------------
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Rent(int id, int customerId)
+        {
+            var result = await _rentalService.RentAsync(id, customerId);
+
+            if (result.Success)
+                TempData["RentSuccess"] = "Le film a été loué avec succès.";
+            else
+                TempData["RentError"] = result.Error;
+
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // ------------------------------------------------------------------
+        // TP3 : formulaire « Donner un avis » (insertion dans MongoDB)
+        // ------------------------------------------------------------------
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AddReview(int id, [Bind(Prefix = "NewReview")] ReviewInputViewModel input)
+        {
+            if (!await _db.Movies.AnyAsync(m => m.Id == id)) return NotFound();
+
+            if (!ModelState.IsValid)
+            {
+                var viewModel = await BuildDetailsViewModelAsync(id, input);
+                return View(nameof(Details), viewModel);
+            }
+
+            var review = new Review
+            {
+                MovieId = id,
+                CustomerName = input.CustomerName,
+                Rating = input.Rating,
+                Comment = input.Comment,
+                // Champs facultatifs : absents du document s'ils ne sont pas renseignés
+                Tags = string.IsNullOrWhiteSpace(input.Tags)
+                    ? null
+                    : input.Tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
+                Spoiler = input.Spoiler ? true : null,
+                Language = string.IsNullOrWhiteSpace(input.Language) ? null : input.Language,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            try
+            {
+                await _reviewService.InsertAsync(review);
+                TempData["ReviewSuccess"] = "Merci, votre avis a été enregistré.";
+            }
+            catch (Exception ex) when (ex is TimeoutException || ex is MongoException)
+            {
+                TempData["ReviewError"] = "Impossible d'enregistrer l'avis (MongoDB ne répond pas).";
+            }
+
+            return RedirectToAction(nameof(Details), new { id });
         }
 
         // ------------------------------------------------------------------
@@ -79,6 +185,9 @@ namespace AspCoreFirstApp.Controllers
                 LoadGenres(movie.GenreId);
                 return View(movie);
             }
+
+            // TP3 : IsAvailable n'est pas saisi par l'utilisateur (absent du [Bind]) -> true à la création
+            movie.IsAvailable = true;
 
             _db.Movies.Add(movie);
             await _db.SaveChangesAsync();

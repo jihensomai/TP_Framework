@@ -1,4 +1,5 @@
 using AspCoreFirstApp.Data;
+using AspCoreFirstApp.Services;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Driver;
 
@@ -15,7 +16,13 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 // TP2 - Partie avancée : second DbContext (location) sur une nouvelle base
 builder.Services.AddDbContext<RentalDbContext>(options =>
     options.UseSqlServer(
-        builder.Configuration.GetConnectionString("DefaultConnection2")));
+            builder.Configuration.GetConnectionString("DefaultConnection2"))
+        // TP3 : affiche dans la console le SQL envoyé à la base de location
+        .LogTo(Console.WriteLine, new[] { DbLoggerCategory.Database.Command.Name }, LogLevel.Information));
+
+// TP3 : services métier
+builder.Services.AddScoped<RentalService>();   // location (2 bases SQL Server)
+builder.Services.AddScoped<ReviewService>();   // avis (MongoDB)
 
 // TP2 - Partie avancée : connexion MongoDB (avis clients)
 // Pas de DbContext ni de migrations : un client (singleton, thread-safe) + une base.
