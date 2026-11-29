@@ -19,7 +19,7 @@ Le projet évolue d'un TP à l'autre (TP2 et TP3 sont la suite du TP1). Chaque T
 ### 0.1 Prérequis
 - .NET SDK 10
 - SQL Server (instance par défaut `MSSQLSERVER`, accessible via `localhost`)
-- MongoDB local (`mongodb://localhost:27017`)
+- MongoDB local (`mongodb://127.0.0.1:27017`)
 - Outil EF : `dotnet tool install --global dotnet-ef --version 10.*`
 
 ### 0.2 Démarrer les bases
