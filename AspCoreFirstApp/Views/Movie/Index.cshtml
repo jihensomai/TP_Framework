@@ -1,0 +1,37 @@
+@model IEnumerable<AspCoreFirstApp.Models.Movie>
+@{
+    ViewData["Title"] = "Liste des Films";
+}
+
+<style>
+    .movies-container { max-width: 750px; margin: 0 auto; }
+    .movies-table { width: 100%; border-collapse: collapse; }
+    .movies-table th { font-size: 0.8rem; text-align: left; padding: 10px 14px; border-bottom: 1px solid #ddd; }
+    .movies-table td { padding: 14px; vertical-align: top; border-bottom: 1px solid #e5e5e5; }
+    .movies-table tbody tr:nth-child(odd) { background-color: #f0f0f0; }
+    .movies-table a { text-decoration: none; }
+    .movie-thumb { width: 60px; height: 80px; object-fit: cover; border: 1px solid #ddd; border-radius: 6px; background-color: #fff; font-size: 0.6rem; }
+</style>
+
+<div class="movies-container">
+    <h3>Liste des Films</h3>
+    <table class="movies-table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Nom</th>
+                <th>Image</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in Model)
+            {
+                <tr>
+                    <td>@item.Id</td>
+                    <td><a asp-action="Details" asp-route-id="@item.Id">@item.Name</a></td>
+                    <td><img class="movie-thumb" src="~/images/movies/@(item.Id).jpg" alt="" /></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
